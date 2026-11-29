@@ -18,6 +18,29 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
+## Financial data PIN
+
+Transaction entry does not require a PIN. Financial queries are gated in the chat
+and balance header; access expires after 30 seconds.
+
+To configure the MVP PIN:
+
+1. Apply `supabase/migrations/20261129000000_create_financial_settings.sql` to
+   your Supabase project.
+2. In the Supabase SQL editor, add your own four-digit PIN:
+
+   ```sql
+   insert into public.settings (id, pin)
+   values (1, 'REPLACE_WITH_YOUR_4_DIGIT_PIN');
+   ```
+
+The PIN is stored as plaintext and read using the normal anon Supabase client.
+This is a screen-privacy feature only, not an authorization boundary for bank
+data. Apply `supabase/migrations/20261129100000_create_profile_opening_balance.sql`
+to enable first-run opening-balance setup. The entered amount is stored in the
+`profile` table; the header balance is calculated as opening balance plus income
+minus expenses. Other financial summaries are not implemented yet.
+
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
 ## Learn More

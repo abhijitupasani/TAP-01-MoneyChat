@@ -1,8 +1,22 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import { parseTransaction } from "@/src/lib/parser";
 import { saveTransaction } from "@/src/lib/saveTransaction";
+import { getBalance } from "@/src/lib/getBalance";
+import { getOpeningBalance, saveOpeningBalance } from "@/src/lib/profile";
+import {
+  isFinancialDataUnlocked,
+  isFinancialQuery,
+  subscribeToFinancialDataLock,
+  unlockFinancialData,
+  verifyPin,
+} from "@/src/lib/financialProtection";
 
 type Message = {
   id: string;
@@ -11,42 +25,8 @@ type Message = {
   time: string;
   kind?: "expense" | "income";
   amount?: string;
-  balance?: string;
   category?: string;
 };
-
-const initialMessages: Message[] = [
-  {
-    id: "tea",
-    sender: "user",
-    content: "Tea 10",
-    time: "9:41 AM",
-  },
-  {
-    id: "tea-reply",
-    sender: "assistant",
-    content: "Food expense recorded",
-    time: "9:41 AM",
-    kind: "expense",
-    amount: "₹10",
-    balance: "₹49,990",
-  },
-  {
-    id: "salary",
-    sender: "user",
-    content: "Salary 30000",
-    time: "9:43 AM",
-  },
-  {
-    id: "salary-reply",
-    sender: "assistant",
-    content: "Income recorded",
-    time: "9:43 AM",
-    kind: "income",
-    amount: "₹30,000",
-    balance: "₹79,990",
-  },
-];
 
 function SendIcon() {
   return (
@@ -68,10 +48,95 @@ function SendIcon() {
 }
 
 export default function Home() {
-  const [messages, setMessages] = useState(initialMessages);
+  const [profileStatus, setProfileStatus] = useState<
+    "loading" | "onboarding" | "saving" | "ready" | "error"
+  >("loading");
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [openingBalanceDraft, setOpeningBalanceDraft] = useState("");
+  const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [pin, setPin] = useState("");
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [isVerifyingPin, setIsVerifyingPin] = useState(false);
+  const [isPinDialogOpen, setIsPinDialogOpen] = useState(false);
+  const [balance, setBalance] = useState<number | null>(null);
+  const [balanceUnavailable, setBalanceUnavailable] = useState(false);
+  const isUnlocked = useSyncExternalStore(
+    subscribeToFinancialDataLock,
+    isFinancialDataUnlocked,
+    () => false,
+  );
+  const [pendingFinancialQuery, setPendingFinancialQuery] = useState<
+    string | null
+  >(null);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadProfile() {
+      try {
+        const openingBalance = await getOpeningBalance();
+        if (!active) return;
+
+        if (openingBalance === null) {
+          setProfileStatus("onboarding");
+        } else {
+          setProfileStatus("ready");
+        }
+      } catch (error) {
+        if (!active) return;
+        setProfileError(
+          error instanceof Error ? error.message : String(error),
+        );
+        setProfileStatus("error");
+      }
+    }
+
+    void loadProfile();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleOpeningBalanceSubmit(
+    event: FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault();
+    const openingBalance = Number(openingBalanceDraft);
+
+    if (!Number.isFinite(openingBalance) || openingBalance < 0) {
+      setProfileError("Enter a valid non-negative balance.");
+      return;
+    }
+
+    setProfileError(null);
+    setProfileStatus("saving");
+    try {
+      await saveOpeningBalance(openingBalance);
+      setProfileStatus("ready");
+    } catch (error) {
+      setProfileError(
+        error instanceof Error ? error.message : String(error),
+      );
+      setProfileStatus("onboarding");
+    }
+  }
+
+  async function refreshBalance() {
+    setBalance(null);
+    setBalanceUnavailable(false);
+    try {
+      const currentBalance = await getBalance();
+      if (isFinancialDataUnlocked()) setBalance(currentBalance);
+    } catch (error) {
+      setBalanceUnavailable(true);
+      setSubmissionError(
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -80,6 +145,36 @@ export default function Home() {
     if (!content || isSaving) return;
 
     setSubmissionError(null);
+    if (isFinancialQuery(content)) {
+      const time = new Intl.DateTimeFormat("en-IN", {
+        hour: "numeric",
+        minute: "2-digit",
+      }).format(new Date());
+      const messageId = Date.now().toString();
+      const unlocked = isFinancialDataUnlocked();
+
+      setMessages((currentMessages) => [
+        ...currentMessages,
+        { id: messageId, sender: "user", content, time },
+        {
+          id: `${messageId}-reply`,
+          sender: "assistant",
+          content: unlocked
+            ? "Financial summaries are not connected yet."
+            : "🔒 Financial summary protected. Enter your PIN.",
+          time,
+        },
+      ]);
+      setDraft("");
+
+      if (!unlocked) {
+        setPendingFinancialQuery(content);
+        setPinError(null);
+        setIsPinDialogOpen(true);
+      }
+      return;
+    }
+
     setIsSaving(true);
     try {
       const transaction = parseTransaction(content);
@@ -112,6 +207,7 @@ export default function Home() {
         },
       ]);
       setDraft("");
+      if (isFinancialDataUnlocked()) void refreshBalance();
     } catch (error) {
       setSubmissionError(
         error instanceof Error ? error.message : String(error),
@@ -119,6 +215,127 @@ export default function Home() {
     } finally {
       setIsSaving(false);
     }
+  }
+
+  async function handlePinSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (isVerifyingPin) return;
+
+    setPinError(null);
+    setIsVerifyingPin(true);
+    try {
+      const verified = await verifyPin(pin);
+      if (!verified) {
+        setPinError("Incorrect PIN. Please try again.");
+        return;
+      }
+
+      unlockFinancialData();
+      void refreshBalance();
+      setPin("");
+      setIsPinDialogOpen(false);
+
+      if (pendingFinancialQuery) {
+        const time = new Intl.DateTimeFormat("en-IN", {
+          hour: "numeric",
+          minute: "2-digit",
+        }).format(new Date());
+        setMessages((currentMessages) => [
+          ...currentMessages,
+          {
+            id: `${Date.now()}-unlocked`,
+            sender: "assistant",
+            content: "PIN verified. Financial summaries are not connected yet.",
+            time,
+          },
+        ]);
+        setPendingFinancialQuery(null);
+      }
+    } catch (error) {
+      setPinError(
+        error instanceof Error ? error.message : "PIN verification failed.",
+      );
+    } finally {
+      setIsVerifyingPin(false);
+    }
+  }
+
+  function closePinDialog() {
+    setIsPinDialogOpen(false);
+    setPin("");
+    setPinError(null);
+    setPendingFinancialQuery(null);
+  }
+
+  if (profileStatus === "loading") {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#080d0c] text-[#f2f6f3]">
+        <p className="text-sm text-[#9aa89f]">Loading your profile...</p>
+      </main>
+    );
+  }
+
+  if (profileStatus === "error") {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#080d0c] px-4 text-[#f2f6f3]">
+        <p role="alert" className="text-sm text-rose-300">
+          {profileError}
+        </p>
+      </main>
+    );
+  }
+
+  if (profileStatus !== "ready") {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#080d0c] px-4 text-[#f2f6f3]">
+        <form
+          onSubmit={handleOpeningBalanceSubmit}
+          className="w-full max-w-sm rounded-3xl border border-white/10 bg-[#111917] p-6 shadow-2xl shadow-black/50"
+        >
+          <h1 className="text-xl font-semibold text-white">
+            What is your current balance?
+          </h1>
+          <p className="mt-2 text-sm text-[#9aa89f]">
+            This will be your opening balance for MoneyChat.
+          </p>
+          <label
+            htmlFor="opening-balance"
+            className="mt-5 block text-sm font-medium text-[#dce6df]"
+          >
+            Current balance
+          </label>
+          <div className="mt-2 flex items-center rounded-xl border border-white/10 bg-[#080d0c] px-4 focus-within:border-emerald-300/50">
+            <span className="text-[#9aa89f]">₹</span>
+            <input
+              id="opening-balance"
+              type="number"
+              min="0"
+              step="0.01"
+              value={openingBalanceDraft}
+              onChange={(event) => {
+                setOpeningBalanceDraft(event.target.value);
+                setProfileError(null);
+              }}
+              required
+              autoFocus
+              className="w-full bg-transparent px-3 py-3 text-white outline-none"
+            />
+          </div>
+          {profileError ? (
+            <p role="alert" className="mt-3 text-sm text-rose-300">
+              {profileError}
+            </p>
+          ) : null}
+          <button
+            type="submit"
+            disabled={profileStatus === "saving"}
+            className="mt-5 w-full rounded-xl bg-emerald-400 px-4 py-3 text-sm font-semibold text-[#082117] transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:bg-[#254436] disabled:text-[#81978b]"
+          >
+            {profileStatus === "saving" ? "Saving..." : "Continue"}
+          </button>
+        </form>
+      </main>
+    );
   }
 
   return (
@@ -163,14 +380,30 @@ export default function Home() {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-white/[0.08] bg-[#111917]/90 px-3.5 py-2.5 shadow-xl shadow-black/10 sm:px-5 sm:py-3">
+        <button
+          type="button"
+          onClick={() => {
+            setPinError(null);
+            setIsPinDialogOpen(true);
+          }}
+          aria-label="Unlock protected balance with PIN"
+          className="rounded-2xl border border-white/[0.08] bg-[#111917]/90 px-3.5 py-2.5 text-left shadow-xl shadow-black/10 transition hover:border-emerald-300/30 sm:px-5 sm:py-3"
+        >
           <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-[#84948b] sm:text-[10px]">
-            Balance
+            {isUnlocked ? "Balance" : "Financial data"}
           </p>
           <p className="mt-0.5 text-[16px] font-semibold tracking-[-0.035em] text-white sm:text-[19px]">
-            ₹50,000
+            {isUnlocked
+              ? balance === null
+                ? balanceUnavailable
+                  ? "Unavailable"
+                  : "Loading..."
+                : `₹${balance.toLocaleString("en-IN", {
+                    maximumFractionDigits: 2,
+                  })}`
+              : "🔒 Protected"}
           </p>
-        </div>
+        </button>
       </header>
 
       <section
@@ -186,19 +419,24 @@ export default function Home() {
             Your money, in a conversation.
           </h1>
           <p className="mt-2 text-[13px] leading-5 text-[#89978f] sm:text-sm">
-            Keep track of every little thing, one message at a time.
+            Add transactions freely. Financial summaries stay protected.
           </p>
         </div>
 
         <div className="mb-7 flex items-center gap-3" aria-hidden="true">
           <div className="h-px flex-1 bg-gradient-to-r from-transparent to-white/[0.08]" />
           <span className="text-[9px] font-medium tracking-[0.16em] text-[#75847c]">
-            TODAY · 2 TRANSACTIONS
+            TRANSACTION CAPTURE
           </span>
           <div className="h-px flex-1 bg-gradient-to-l from-transparent to-white/[0.08]" />
         </div>
 
         <div className="space-y-5 sm:space-y-6">
+          {messages.length === 0 ? (
+            <p className="rounded-2xl border border-white/[0.06] bg-[#111816] px-4 py-3 text-center text-[13px] leading-6 text-[#b8c5bd] sm:text-sm">
+              Try “Tea 10”, “Petrol 500”, or “Salary 30000”.
+            </p>
+          ) : null}
           {messages.map((message) =>
             message.sender === "user" ? (
               <div key={message.id} className="flex justify-end">
@@ -276,14 +514,6 @@ export default function Home() {
                               {message.amount}
                             </p>
                           </div>
-                          <div className="text-right">
-                            <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-[#7e8b83]">
-                              New balance
-                            </p>
-                            <p className="mt-1 text-[13px] font-semibold text-emerald-200">
-                              {message.balance}
-                            </p>
-                          </div>
                         </div>
                       )}
                     </div>
@@ -335,11 +565,83 @@ export default function Home() {
             </p>
           ) : (
             <p className="mt-2.5 text-center text-[10px] text-[#718078]">
-            A quick message is all it takes to stay on top of your money.
+              A quick message is all it takes to stay on top of your money.
             </p>
           )}
         </div>
       </div>
+
+      {isPinDialogOpen ? (
+        <div
+          className="fixed inset-0 z-30 flex items-center justify-center bg-black/70 px-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closePinDialog();
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pin-dialog-title"
+            className="w-full max-w-sm rounded-3xl border border-white/10 bg-[#111917] p-6 shadow-2xl shadow-black/50"
+          >
+            <div className="mb-5 flex items-start justify-between gap-4">
+              <div>
+                <h2
+                  id="pin-dialog-title"
+                  className="text-lg font-semibold text-white"
+                >
+                  Unlock financial data
+                </h2>
+                <p className="mt-1 text-sm text-[#9aa89f]">
+                  Enter your 4-digit PIN. Access locks again after 30 seconds.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closePinDialog}
+                aria-label="Close PIN dialog"
+                className="rounded-lg px-2 py-1 text-[#9aa89f] hover:bg-white/5 hover:text-white"
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={handlePinSubmit} className="space-y-4">
+              <label htmlFor="financial-pin" className="sr-only">
+                4-digit PIN
+              </label>
+              <input
+                id="financial-pin"
+                type="password"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{4}"
+                maxLength={4}
+                value={pin}
+                onChange={(event) => {
+                  setPin(event.target.value.replace(/\D/g, "").slice(0, 4));
+                  setPinError(null);
+                }}
+                placeholder="••••"
+                required
+                autoFocus
+                className="w-full rounded-xl border border-white/10 bg-[#080d0c] px-4 py-3 text-center text-xl tracking-[0.5em] text-white outline-none focus:border-emerald-300/50"
+              />
+              {pinError ? (
+                <p role="alert" className="text-sm text-rose-300">
+                  {pinError}
+                </p>
+              ) : null}
+              <button
+                type="submit"
+                disabled={pin.length !== 4 || isVerifyingPin}
+                className="w-full rounded-xl bg-emerald-400 px-4 py-3 text-sm font-semibold text-[#082117] transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:bg-[#254436] disabled:text-[#81978b]"
+              >
+                {isVerifyingPin ? "Verifying..." : "Unlock"}
+              </button>
+            </form>
+          </section>
+        </div>
+      ) : null}
     </main>
   );
 }
