@@ -33,7 +33,8 @@ export async function verifyPin(pin: string): Promise<boolean> {
   const { data, error } = await supabase
     .from("settings")
     .select("pin")
-    .eq("id", 1)
+    .order("id", { ascending: true })
+    .limit(1)
     .maybeSingle();
 
   if (error) {
@@ -44,6 +45,37 @@ export async function verifyPin(pin: string): Promise<boolean> {
   }
 
   return data.pin === pin;
+}
+
+export async function hasConfiguredPin(): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("settings")
+    .select("id")
+    .order("id", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Unable to check PIN configuration: ${error.message}`);
+  }
+
+  return data !== null;
+}
+
+export async function createPin(pin: string): Promise<void> {
+  if (!/^\d{4}$/.test(pin)) {
+    throw new Error("PIN must be exactly 4 digits.");
+  }
+
+  if (await hasConfiguredPin()) {
+    throw new Error("A PIN is already configured. Enter your existing PIN.");
+  }
+
+  const { error } = await supabase.from("settings").insert({ pin });
+
+  if (error) {
+    throw new Error(`Unable to save your PIN: ${error.message}`);
+  }
 }
 
 export function isFinancialDataUnlocked(): boolean {

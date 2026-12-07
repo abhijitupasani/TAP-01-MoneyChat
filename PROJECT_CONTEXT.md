@@ -32,6 +32,8 @@ Transactions are entered through chat.
 ✅ Financial data lock/unlock implemented
 ✅ Opening balance onboarding implemented
 ✅ Balance calculation implemented
+✅ Conversational financial queries implemented
+✅ First-run PIN onboarding UI implemented
 
 ## Current Balance Logic
 
@@ -63,31 +65,45 @@ Opening balance exists and is included.
 
 Balance currently updates correctly.
 
-## Next Development Task
+PIN onboarding and first-row verification support identity-generated IDs. The
+end-to-end first-run PIN creation test is blocked because the checked-in
+settings migration does not grant the anon role permission to insert PIN rows,
+and its `id` column has no generated default.
 
-Implement conversational financial queries.
+## Required Database Migration for Fresh Deployments
 
-Queries to support:
+The checked-in `20261129000000_create_financial_settings.sql` migration:
 
-- What's my balance?
-- How much did I spend this month?
-- How much did I spend on food this month?
-- Show my biggest expense.
-- Total income this month.
+- Enables row-level security on `public.settings`.
+- Revokes all table permissions from `anon` and `authenticated`, then grants
+  only `SELECT` to `anon`.
+- Creates a `SELECT` policy limited to `id = 1`.
+- Defines `id` as an integer primary key with `CHECK (id = 1)`, but does not
+  give it an identity or default value.
 
-Use data directly from Supabase.
+It does **not** grant `INSERT` to `anon` or define an `INSERT` policy. Therefore
+the current migration set does not automatically support first-run PIN
+creation through the application's anon Supabase client.
 
-If locked:
-Ask for PIN.
+The missing migration must:
 
-If unlocked:
-Return actual calculations.
+1. Grant `INSERT` on `public.settings` to `anon`.
+2. Add an `INSERT` RLS policy for `anon` that permits a valid four-digit PIN.
+3. Ensure `id` is generated when omitted and remove the `id = 1` restriction,
+   so identity-generated IDs (including existing IDs such as `3`) are
+   compatible with the app's first-row lookup.
+4. Preserve anon `SELECT` access to the first settings row for PIN
+   verification.
+
+The opening-balance migration does not change settings-table permissions or
+PIN ID generation. No application behavior change is needed for this database
+gap.
 
 ## Do Not Change
 
-- PIN system
+- PIN verification behavior
 - Supabase schema unless required
 - Transaction parser
 - Transaction storage
 
-Focus only on financial query answering.
+Conversational financial query answering is implemented.

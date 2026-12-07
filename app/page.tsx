@@ -11,12 +11,15 @@ import { saveTransaction } from "@/src/lib/saveTransaction";
 import { getBalance } from "@/src/lib/getBalance";
 import { getOpeningBalance, saveOpeningBalance } from "@/src/lib/profile";
 import {
+  createPin,
+  hasConfiguredPin,
   isFinancialDataUnlocked,
   isFinancialQuery,
   subscribeToFinancialDataLock,
   unlockFinancialData,
   verifyPin,
 } from "@/src/lib/financialProtection";
+import { answerFinancialQuery } from "@/src/lib/financialQueries";
 
 type Message = {
   id: string;
@@ -60,6 +63,10 @@ export default function Home() {
   const [pin, setPin] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
   const [isVerifyingPin, setIsVerifyingPin] = useState(false);
+  const [isCheckingPin, setIsCheckingPin] = useState(false);
+  const [pinDialogMode, setPinDialogMode] = useState<"unlock" | "create">(
+    "unlock",
+  );
   const [isPinDialogOpen, setIsPinDialogOpen] = useState(false);
   const [balance, setBalance] = useState<number | null>(null);
   const [balanceUnavailable, setBalanceUnavailable] = useState(false);
@@ -138,11 +145,58 @@ export default function Home() {
     }
   }
 
+  async function appendFinancialAnswer(query: string) {
+    try {
+      const answer = await answerFinancialQuery(query);
+      const time = new Intl.DateTimeFormat("en-IN", {
+        hour: "numeric",
+        minute: "2-digit",
+      }).format(new Date());
+      setMessages((currentMessages) => [
+        ...currentMessages,
+        {
+          id: `${Date.now()}-answer`,
+          sender: "assistant",
+          content: answer,
+          time,
+        },
+      ]);
+    } catch (error) {
+      setSubmissionError(
+        error instanceof Error
+          ? error.message
+          : "Unable to answer the financial question.",
+      );
+    }
+  }
+
+  async function openFinancialDataDialog(query?: string) {
+    setPin("");
+    setPinError(null);
+    if (query) setPendingFinancialQuery(query);
+
+    setIsCheckingPin(true);
+    try {
+      const hasPin = await hasConfiguredPin();
+      setPinDialogMode(hasPin ? "unlock" : "create");
+      setIsPinDialogOpen(true);
+    } catch (error) {
+      setPendingFinancialQuery(null);
+      setSubmissionError(
+        error instanceof Error
+          ? error.message
+          : "Unable to check PIN configuration.",
+      );
+    } finally {
+      setIsCheckingPin(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const content = draft.trim();
 
-    if (!content || isSaving) return;
+    if (!content || isSaving || isCheckingPin) return;
 
     setSubmissionError(null);
     if (isFinancialQuery(content)) {
@@ -156,21 +210,24 @@ export default function Home() {
       setMessages((currentMessages) => [
         ...currentMessages,
         { id: messageId, sender: "user", content, time },
-        {
-          id: `${messageId}-reply`,
-          sender: "assistant",
-          content: unlocked
-            ? "Financial summaries are not connected yet."
-            : "🔒 Financial summary protected. Enter your PIN.",
-          time,
-        },
+        ...(unlocked
+          ? []
+          : [
+              {
+                id: `${messageId}-reply`,
+                sender: "assistant" as const,
+                content:
+                  "🔒 Financial summary protected. Create or enter your PIN.",
+                time,
+              },
+            ]),
       ]);
       setDraft("");
 
       if (!unlocked) {
-        setPendingFinancialQuery(content);
-        setPinError(null);
-        setIsPinDialogOpen(true);
+        await openFinancialDataDialog(content);
+      } else {
+        void appendFinancialAnswer(content);
       }
       return;
     }
@@ -224,10 +281,14 @@ export default function Home() {
     setPinError(null);
     setIsVerifyingPin(true);
     try {
-      const verified = await verifyPin(pin);
-      if (!verified) {
-        setPinError("Incorrect PIN. Please try again.");
-        return;
+      if (pinDialogMode === "create") {
+        await createPin(pin);
+      } else {
+        const verified = await verifyPin(pin);
+        if (!verified) {
+          setPinError("Incorrect PIN. Please try again.");
+          return;
+        }
       }
 
       unlockFinancialData();
@@ -236,24 +297,17 @@ export default function Home() {
       setIsPinDialogOpen(false);
 
       if (pendingFinancialQuery) {
-        const time = new Intl.DateTimeFormat("en-IN", {
-          hour: "numeric",
-          minute: "2-digit",
-        }).format(new Date());
-        setMessages((currentMessages) => [
-          ...currentMessages,
-          {
-            id: `${Date.now()}-unlocked`,
-            sender: "assistant",
-            content: "PIN verified. Financial summaries are not connected yet.",
-            time,
-          },
-        ]);
+        const query = pendingFinancialQuery;
         setPendingFinancialQuery(null);
+        void appendFinancialAnswer(query);
       }
     } catch (error) {
       setPinError(
-        error instanceof Error ? error.message : "PIN verification failed.",
+        error instanceof Error
+          ? error.message
+          : pinDialogMode === "create"
+            ? "PIN creation failed."
+            : "PIN verification failed.",
       );
     } finally {
       setIsVerifyingPin(false);
@@ -382,10 +436,8 @@ export default function Home() {
 
         <button
           type="button"
-          onClick={() => {
-            setPinError(null);
-            setIsPinDialogOpen(true);
-          }}
+          onClick={() => void openFinancialDataDialog()}
+          disabled={isCheckingPin}
           aria-label="Unlock protected balance with PIN"
           className="rounded-2xl border border-white/[0.08] bg-[#111917]/90 px-3.5 py-2.5 text-left shadow-xl shadow-black/10 transition hover:border-emerald-300/30 sm:px-5 sm:py-3"
         >
@@ -590,10 +642,14 @@ export default function Home() {
                   id="pin-dialog-title"
                   className="text-lg font-semibold text-white"
                 >
-                  Unlock financial data
+                  {pinDialogMode === "create"
+                    ? "Create your 4-digit PIN"
+                    : "Unlock financial data"}
                 </h2>
                 <p className="mt-1 text-sm text-[#9aa89f]">
-                  Enter your 4-digit PIN. Access locks again after 30 seconds.
+                  {pinDialogMode === "create"
+                    ? "Choose a 4-digit PIN to protect your financial data."
+                    : "Enter your 4-digit PIN. Access locks again after 30 seconds."}
                 </p>
               </div>
               <button
@@ -607,13 +663,15 @@ export default function Home() {
             </div>
             <form onSubmit={handlePinSubmit} className="space-y-4">
               <label htmlFor="financial-pin" className="sr-only">
-                4-digit PIN
+                {pinDialogMode === "create" ? "Create 4-digit PIN" : "4-digit PIN"}
               </label>
               <input
                 id="financial-pin"
                 type="password"
                 inputMode="numeric"
-                autoComplete="one-time-code"
+                autoComplete={
+                  pinDialogMode === "create" ? "new-password" : "one-time-code"
+                }
                 pattern="[0-9]{4}"
                 maxLength={4}
                 value={pin}
@@ -636,7 +694,13 @@ export default function Home() {
                 disabled={pin.length !== 4 || isVerifyingPin}
                 className="w-full rounded-xl bg-emerald-400 px-4 py-3 text-sm font-semibold text-[#082117] transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:bg-[#254436] disabled:text-[#81978b]"
               >
-                {isVerifyingPin ? "Verifying..." : "Unlock"}
+                {isVerifyingPin
+                  ? pinDialogMode === "create"
+                    ? "Saving..."
+                    : "Verifying..."
+                  : pinDialogMode === "create"
+                    ? "Create PIN"
+                    : "Unlock"}
               </button>
             </form>
           </section>

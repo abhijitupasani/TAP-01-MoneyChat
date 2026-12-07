@@ -23,23 +23,26 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 Transaction entry does not require a PIN. Financial queries are gated in the chat
 and balance header; access expires after 30 seconds.
 
-To configure the MVP PIN:
+When a financial query is requested and no PIN row exists, MoneyChat prompts
+the user to create a four-digit PIN. It inserts the PIN without specifying an
+ID, so identity-generated IDs are supported. Existing PIN rows are read in
+ascending ID order.
 
-1. Apply `supabase/migrations/20261129000000_create_financial_settings.sql` to
-   your Supabase project.
-2. In the Supabase SQL editor, add your own four-digit PIN:
-
-   ```sql
-   insert into public.settings (id, pin)
-   values (1, 'REPLACE_WITH_YOUR_4_DIGIT_PIN');
-   ```
+Apply `supabase/migrations/20261129000000_create_financial_settings.sql` to
+your Supabase project. PIN creation uses the public anon client and therefore
+requires the existing Supabase settings table permissions to allow inserts.
+The checked-in migration grants anon `SELECT` only; deployments using only
+that policy must enable an appropriate insert permission for first-run PIN
+creation to succeed.
 
 The PIN is stored as plaintext and read using the normal anon Supabase client.
 This is a screen-privacy feature only, not an authorization boundary for bank
 data. Apply `supabase/migrations/20261129100000_create_profile_opening_balance.sql`
 to enable first-run opening-balance setup. The entered amount is stored in the
 `profile` table; the header balance is calculated as opening balance plus income
-minus expenses. Other financial summaries are not implemented yet.
+minus expenses. Conversational financial summaries read transaction data from
+Supabase and include balance, monthly spending and income, food spending, and
+the biggest expense.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
