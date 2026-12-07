@@ -1,7 +1,120 @@
 # TAP-001 MoneyChat
 
-## Vision
+## Project Information
+
+Project Name: MoneyChat
+Project Code: TAP-001
+Organization: Tech Creations
+Category: Tech Creations Attention Project (TAP)
+
+---
+
+## Product Vision
+
 MoneyChat tracks money through conversation.
+
+Users do not fill forms.
+Users do not choose categories.
+Users do not interact with accounting screens.
+
+Users simply chat.
+
+Examples:
+
+Tea 10
+Petrol 500
+Salary 30000
+School Fees 2000
+
+MoneyChat automatically:
+
+- Extracts amount
+- Detects income/expense
+- Categorizes transaction
+- Saves transaction
+- Updates balance
+
+---
+
+## Core Principle
+
+MoneyChat is NOT:
+
+- Expense Manager
+- Accounting Software
+- Budget Planner
+- Banking App
+- Finance Dashboard
+
+MoneyChat IS:
+
+- Chat-based money tracking
+- Personal money assistant
+- WhatsApp-style money ledger
+
+Everything should happen through conversation.
+
+---
+
+## Tech Stack
+
+Frontend:
+- Next.js
+- TypeScript
+- Tailwind CSS
+
+Backend:
+- Supabase
+
+Infrastructure:
+- GitHub
+- Vercel
+
+---
+
+## Current Database
+
+### profile
+
+Stores:
+
+- opening_balance
+
+### settings
+
+Stores:
+
+- pin
+
+### transactions
+
+Stores:
+
+- amount
+- type
+- category
+- description
+- created_at
+
+---
+
+## Completed Features
+
+### Onboarding
+
+✅ Opening balance onboarding
+
+First run asks:
+
+"What is your current balance?"
+
+Balance is stored in profile table.
+
+---
+
+### Transaction Entry
+
+✅ Chat transaction entry
 
 Examples:
 
@@ -9,101 +122,182 @@ Tea 10
 Petrol 500
 Salary 30000
 
-No forms.
-No accounting screens.
-No categories selected manually.
+Transactions save successfully to Supabase. 【1-22b60e】【2-e0267d】
 
-Transactions are entered through chat.
+---
 
-## Current Stack
+### Parsing
 
-- Next.js
-- TypeScript
-- Tailwind CSS
-- Supabase
-- GitHub
+✅ Amount extraction
 
-## Current Progress
+✅ Income detection
 
-✅ Chat interface built
-✅ Transaction parser built
-✅ Transactions saved to Supabase
-✅ PIN protection implemented
-✅ Financial data lock/unlock implemented
-✅ Opening balance onboarding implemented
-✅ Balance calculation implemented
-✅ Conversational financial queries implemented
-✅ First-run PIN onboarding UI implemented
+Keywords:
 
-## Current Balance Logic
+- salary
+- income
+- received
+- credited
+
+✅ Expense detection
+
+Default transaction type is expense.
+
+✅ Auto categorization
+
+Current categories:
+
+- Food
+- Fuel
+- Education
+- Salary
+- Other
+
+---
+
+### Financial Protection
+
+✅ PIN onboarding
+
+✅ PIN creation
+
+✅ PIN verification
+
+✅ Protected mode
+
+Financial data is hidden by default. 【3-39821a】【4-6d42cf】
+
+✅ 30-second auto-lock
+
+After unlocking, access automatically relocks after 30 seconds.
+
+---
+
+### Balance System
+
+✅ Running balance calculation
+
+Formula:
 
 Balance =
 Opening Balance
 + Income
 - Expenses
 
-## Privacy Rules
+✅ Balance display after unlock
 
-Transactions can always be added.
+Working correctly. 【2-e0267d】【5-1244c7】
 
-Financial information requires PIN:
+---
 
-- Balance
-- Monthly summaries
-- Total spending
-- Category spending
-- Reports
+### Financial Queries
 
-Unlock duration:
-30 seconds
+Implemented:
 
-## Current Status
+✅ What's my balance?
 
-Header shows protected financial data.
+✅ How much did I spend this month?
 
-Opening balance exists and is included.
+✅ How much did I spend on food this month?
 
-Balance currently updates correctly.
+✅ Show my biggest expense
 
-PIN onboarding and first-row verification support identity-generated IDs. The
-end-to-end first-run PIN creation test is blocked because the checked-in
-settings migration does not grant the anon role permission to insert PIN rows,
-and its `id` column has no generated default.
+✅ Total income this month
 
-## Required Database Migration for Fresh Deployments
+All financial queries require PIN protection.
 
-The checked-in `20261129000000_create_financial_settings.sql` migration:
+---
 
-- Enables row-level security on `public.settings`.
-- Revokes all table permissions from `anon` and `authenticated`, then grants
-  only `SELECT` to `anon`.
-- Creates a `SELECT` policy limited to `id = 1`.
-- Defines `id` as an integer primary key with `CHECK (id = 1)`, but does not
-  give it an identity or default value.
+## QA Status
 
-It does **not** grant `INSERT` to `anon` or define an `INSERT` policy. Therefore
-the current migration set does not automatically support first-run PIN
-creation through the application's anon Supabase client.
+End-to-end QA completed.
 
-The missing migration must:
+Passed:
 
-1. Grant `INSERT` on `public.settings` to `anon`.
-2. Add an `INSERT` RLS policy for `anon` that permits a valid four-digit PIN.
-3. Ensure `id` is generated when omitted and remove the `id = 1` restriction,
-   so identity-generated IDs (including existing IDs such as `3`) are
-   compatible with the app's first-row lookup.
-4. Preserve anon `SELECT` access to the first settings row for PIN
-   verification.
+✅ Opening balance onboarding
 
-The opening-balance migration does not change settings-table permissions or
-PIN ID generation. No application behavior change is needed for this database
-gap.
+✅ Income transaction entry
 
-## Do Not Change
+✅ Expense transaction entry
 
-- PIN verification behavior
-- Supabase schema unless required
-- Transaction parser
-- Transaction storage
+✅ Balance updates
 
-Conversational financial query answering is implemented.
+✅ PIN protection
+
+✅ Auto-lock
+
+✅ Balance query
+
+✅ Monthly spending query
+
+✅ Food spending query
+
+✅ Biggest expense query
+
+✅ Monthly income query
+
+Fresh-install PIN onboarding fixed.
+
+Application now works from a clean database.
+
+---
+
+## Current Product Status
+
+MoneyChat MVP is feature complete.
+
+Primary user flow works end-to-end.
+
+Example:
+
+1. Create Opening Balance
+2. Create PIN
+3. Tea 10
+4. Salary 30000
+5. What's my balance?
+6. Enter PIN
+7. Receive financial answer
+
+---
+
+## Development Rules
+
+Do NOT add:
+
+- Budget planning
+- Investment tracking
+- Bank integrations
+- UPI integrations
+- OCR receipts
+- Family sharing
+- Large finance dashboards
+
+Preserve the simplicity of the product.
+
+---
+
+## Current Phase
+
+Launch Preparation
+
+Focus areas:
+
+- Landing page
+- GitHub README
+- Demo video
+- Logo/Icon
+- Product positioning
+- Social media launch
+
+Avoid major feature development unless required for launch.
+
+---
+
+## Next Potential Improvements (Post Launch)
+
+- Weekly summaries
+- Better categorization
+- Smarter parser
+- Natural language understanding
+- Voice transaction entry
+- WhatsApp integration
