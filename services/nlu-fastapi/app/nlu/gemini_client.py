@@ -31,13 +31,46 @@ Rules:
 """
 
 
+_WORKING_MODEL: str | None = None
+
+
+async def _discover_flash_model(client: httpx.AsyncClient, headers: dict[str, str]) -> str | None:
+    try:
+        resp = await client.get("https://generativelanguage.googleapis.com/v1beta/models", headers=headers)
+        if resp.status_code != 200:
+            return None
+        models = resp.json().get("models", [])
+        candidates = [
+            m.get("name", "").removeprefix("models/")
+            for m in models
+            if "generateContent" in m.get("supportedGenerationMethods", [])
+            and "flash" in m.get("name", "").lower()
+        ]
+        return candidates[0] if candidates else None
+    except Exception:
+        return None
+
+
 async def _call_gemini(payload: dict) -> dict | None:
+    global _WORKING_MODEL
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         return None
 
-    primary_model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
-    models_to_try = list(dict.fromkeys([primary_model, "gemini-2.0-flash"]))
+    env_model = os.environ.get("GEMINI_MODEL", "").strip()
+    candidates = [
+        m
+        for m in [
+            _WORKING_MODEL,
+            env_model,
+            "gemini-flash-latest",
+            "gemini-3.8-flash",
+            "gemini-3.5-flash-lite",
+            "gemini-2.5-flash",
+        ]
+        if m
+    ]
+    models_to_try = list(dict.fromkeys(candidates))
     headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
 
     try:
@@ -62,7 +95,18 @@ async def _call_gemini(payload: dict) -> dict | None:
                 if resp.status_code != 200:
                     logger.warning("Gemini API returned status %s: %s", resp.status_code, resp.text[:200])
                     return None
+
+                _WORKING_MODEL = model
                 return resp.json()
+
+            # Dynamic discovery if all known aliases returned 404
+            discovered = await _discover_flash_model(client, headers)
+            if discovered and discovered not in models_to_try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{discovered}:generateContent"
+                resp = await client.post(url, headers=headers, json=payload)
+                if resp.status_code == 200:
+                    _WORKING_MODEL = discovered
+                    return resp.json()
     except Exception as exc:
         logger.warning("Gemini request failed: %s", exc)
     return None
