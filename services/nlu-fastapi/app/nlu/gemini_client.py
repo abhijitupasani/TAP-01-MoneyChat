@@ -45,6 +45,7 @@ async def _discover_flash_model(client: httpx.AsyncClient, headers: dict[str, st
             for m in models
             if "generateContent" in m.get("supportedGenerationMethods", [])
             and "flash" in m.get("name", "").lower()
+            and not any(old in m.get("name", "").lower() for old in ("1.5", "2.0", "2.5"))
         ]
         return candidates[0] if candidates else None
     except Exception:
@@ -63,10 +64,9 @@ async def _call_gemini(payload: dict) -> dict | None:
         for m in [
             _WORKING_MODEL,
             env_model,
+            "gemini-3.5-flash-lite",
             "gemini-flash-latest",
             "gemini-3.8-flash",
-            "gemini-3.5-flash-lite",
-            "gemini-2.5-flash",
         ]
         if m
     ]
