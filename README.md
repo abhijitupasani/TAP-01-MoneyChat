@@ -1,62 +1,47 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MoneyChat v2 — Personal & Split Chat Ledger
 
-## Getting Started
+MoneyChat is a **multi-user, chat-first personal & social finance OS** built with **Next.js (Node.js)**, **FastAPI**, **Django + DRF**, and **Supabase**.
 
-First, run the development server:
+Users sign in, manage personal expenses/income, split bills with friends (`"Dinner 1200 split with Rahul and Priya"`, `"Rent 10000 split 60/40 with Aman"`), track IOUs (`"Lent 500 to Vikram"`), settle balances, undo mistakes, and query financial summaries protected by a server-verified Argon2 PIN.
+
+## Architecture
+
+- **Next.js 16 (App Router + Node.js BFF)** (`app/`, `components/`, `lib/`, `proxy.ts`):
+  - Multi-user authentication via `@supabase/ssr` (Google OAuth, Email/Password, Magic Link).
+  - Persistent chat history + Supabase Realtime live updates.
+  - Interactive inline chat cards (Split Cards, IOU Cards, Category Bars, Confirm Cards, Debt Simplification).
+  - `HttpOnly` HMAC-signed PIN unlock cookie and per-user rate limiting.
+- **FastAPI (NLU & Analytics)** (`services/nlu-fastapi/`):
+  - Deterministic rule engine first (multi-item entries, time-token filtering, splits, IOUs, settlements, undo/edit, timezone-aware dates) + optional **Google AI Studio Gemini** fallback for messy sentences.
+  - Minimum-cash-flow debt simplification and visual query formatting.
+- **Django + DRF (Core Ledger, Security & Admin)** (`services/ledger-django/`):
+  - Atomic double-entry/split/IOU/settlement writes (`transaction.atomic()`) in exact integer minor units (`paise`).
+  - Idempotency keys (`idempotency_key`) to prevent duplicate entries on retries.
+  - Argon2 PIN hashing with 5-attempt lockout and `/admin/` backoffice.
+- **Supabase (PostgreSQL + Auth + RLS + Realtime)** (`supabase/migrations/20261211000000_multi_user_moneychat_v2.sql`):
+  - Strict multi-tenant Row Level Security scoped by `auth.uid()`.
+
+## Free ($0) Deployment Guide (Vercel + Render + Supabase)
+
+1. **Supabase**:
+   - Create a project on Supabase Free Tier and run `supabase/migrations/20261211000000_multi_user_moneychat_v2.sql` in the SQL Editor.
+   - Enable Google OAuth / Email auth and add your Vercel callback URL: `https://<your-app>.vercel.app/auth/callback`.
+   - Copy your **Supavisor Transaction Pooler** connection string (`port 6543`) as `DATABASE_URL`.
+2. **Render (Free Web Service — FastAPI + Django combined ASGI)**:
+   - Connect this repository on Render using `render.yaml` / `Dockerfile.render` (runs `services/py_gateway.py` on one free web service so both FastAPI and Django share the 750 free monthly hours).
+   - Set `DATABASE_URL`, `INTERNAL_SERVICE_SECRET`, and optionally `GEMINI_API_KEY` (from Google AI Studio free tier).
+3. **Vercel (Hobby — Next.js)**:
+   - Deploy the repository root on Vercel.
+   - Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NLU_SERVICE_URL` (your Render URL), `LEDGER_SERVICE_URL` (same Render URL), `INTERNAL_SERVICE_SECRET`, and `PIN_COOKIE_SECRET`.
+
+## Local Development
 
 ```bash
+# 1. Frontend (Next.js)
+cp .env.example .env.local
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+
+# 2. Python Backend (FastAPI + Django) via Docker Compose
+docker compose up --build
 ```
-
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-## Financial data PIN
-
-Transaction entry does not require a PIN. Financial queries are gated in the chat
-and balance header; access expires after 30 seconds.
-
-When a financial query is requested and no PIN row exists, MoneyChat prompts
-the user to create a four-digit PIN. It inserts the PIN without specifying an
-ID, so identity-generated IDs are supported. Existing PIN rows are read in
-ascending ID order.
-
-Apply `supabase/migrations/20261129000000_create_financial_settings.sql` to
-your Supabase project. PIN creation uses the public anon client and therefore
-requires the existing Supabase settings table permissions to allow inserts.
-The checked-in migration grants anon `SELECT` only; deployments using only
-that policy must enable an appropriate insert permission for first-run PIN
-creation to succeed.
-
-The PIN is stored as plaintext and read using the normal anon Supabase client.
-This is a screen-privacy feature only, not an authorization boundary for bank
-data. Apply `supabase/migrations/20261129100000_create_profile_opening_balance.sql`
-to enable first-run opening-balance setup. The entered amount is stored in the
-`profile` table; the header balance is calculated as opening balance plus income
-minus expenses. Conversational financial summaries read transaction data from
-Supabase and include balance, monthly spending and income, food spending, and
-the biggest expense.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.

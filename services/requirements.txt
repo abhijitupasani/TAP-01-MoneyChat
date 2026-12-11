@@ -1,0 +1,2 @@
+-r nlu-fastapi/requirements.txt
+-r ledger-django/requirements.txt

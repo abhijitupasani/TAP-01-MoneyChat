@@ -13,8 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "MoneyChat",
-  description: "Track your money with a simple chat.",
+  title: "MoneyChat — Personal & Split Chat Ledger",
+  description:
+    "Track expenses, split bills with friends, manage IOUs, and query your finances in one conversation.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -23,7 +24,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col bg-[#080d0c] text-[#f2f6f3]">
+        {children}
+      </body>
     </html>
   );
 }
