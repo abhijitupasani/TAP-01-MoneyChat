@@ -1,4 +1,5 @@
 from .debt_simplify import simplify_debts
+from ..nlu.gemini_client import answer_with_gemini
 from ..nlu.schemas import QueryPayload
 
 
@@ -11,7 +12,7 @@ def fmt_paise(paise: int, symbol: str = "₹") -> str:
     return f"{sign}{symbol}{rupees:,.2f}"
 
 
-def answer_query(query: QueryPayload, summary: dict) -> dict:
+async def answer_query(query: QueryPayload, summary: dict) -> dict:
     sym = summary.get("currency_symbol", "₹")
     qtype = query.query_type
 
@@ -149,6 +150,34 @@ def answer_query(query: QueryPayload, summary: dict) -> dict:
                 "currency_symbol": sym,
                 "total_paise": summary.get("monthly_expense_paise", 0),
                 "categories": breakdown,
+            },
+        }
+
+    if qtype == "assistant_qa":
+        question = (query.question or "").strip()
+        if question:
+            ai_reply = await answer_with_gemini(question, summary)
+            if ai_reply:
+                return {
+                    "reply": ai_reply,
+                    "card_type": "text",
+                    "card_payload": {},
+                }
+        # Deterministic fallback if GEMINI_API_KEY is unset or unavailable
+        cash = summary.get("cash_balance_paise", 0)
+        net = summary.get("net_worth_paise", cash)
+        exp = summary.get("monthly_expense_paise", 0)
+        inc = summary.get("monthly_income_paise", 0)
+        return {
+            "reply": (
+                f"Here's your snapshot: Wallet {fmt_paise(cash, sym)}, Net Worth {fmt_paise(net, sym)}, "
+                f"Month Spend {fmt_paise(exp, sym)}, Month Income {fmt_paise(inc, sym)}."
+            ),
+            "card_type": "category_breakdown",
+            "card_payload": {
+                "currency_symbol": sym,
+                "total_paise": exp,
+                "categories": summary.get("category_breakdown_paise", {}),
             },
         }
 

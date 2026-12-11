@@ -233,12 +233,36 @@ def parse_with_rules(message: str, timezone_name: str = "Asia/Kolkata") -> NluPa
                 query=QueryPayload(query_type="category_expense", category=chosen_cat),
             )
 
-    if re.search(r"\b(?:how\s+much|what|show|summary|report|total)\b.*\b(?:spend|spent|spending|expenses?|summary)\b", lower):
+    if re.match(r"^(?:hi|hello|hey|help|commands?|what can you do)[.!?]*$", lower):
+        return NluParseResponse(
+            intent="unknown",
+            confidence=0.95,
+            needs_confirmation=False,
+            confirmation_prompt=(
+                "You can log expenses ('Tea 20, Auto 80'), split bills ('Dinner 1200 split with Rahul and Priya'), "
+                "track IOUs ('Lent 500 to Vikram'), settle ('Settled 400 with Rahul'), undo ('Undo'), "
+                "or ask anything ('Summary', 'Who owes me?', 'Am I overspending this month?')."
+            ),
+        )
+
+    if re.search(r"\b(?:how\s+much|what|show|summary|report|total)\b.*\b(?:spend|spent|spending|expenses?|summary)\b", lower) or re.match(
+        r"^(?:my\s+)?(?:summary|overview|report|stats|analytics|spending\s+summary|monthly\s+summary)[.!?]*$",
+        lower,
+    ):
         return NluParseResponse(
             intent="query",
-            confidence=0.92,
-            query=QueryPayload(query_type="monthly_expense"),
+            confidence=0.93,
+            query=QueryPayload(query_type="insights"),
         )
+
+    # Open-ended conversational finance questions -> handled by AI Q&A (PIN-protected)
+    if re.search(r"^(?:why|can\s+i|should\s+i|how\s+am\s+i|how\s+much|what|tell\s+me|explain|analy[sz]e|give\s+me|advise|advice)\b", lower) or lower.endswith("?"):
+        if not _extract_amounts(text) or re.search(r"\b(?:afford|budget|spend|spending|save|saving|owe|owed|split|splits)\b", lower):
+            return NluParseResponse(
+                intent="query",
+                confidence=0.82,
+                query=QueryPayload(query_type="assistant_qa", question=text),
+            )
 
     # 4. Settlements
     settle_match = re.search(

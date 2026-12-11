@@ -61,7 +61,7 @@ async def analytics_answer(
     x_internal_service_token: str | None = Header(default=None),
 ):
     _verify_internal(x_internal_service_token)
-    return answer_query(body.query, body.summary)
+    return await answer_query(body.query, body.summary)
 
 
 @app.post("/analytics/simplify")

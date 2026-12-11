@@ -72,10 +72,12 @@ class QueryPayload(BaseModel):
         "friend_balances",
         "simplify_debts",
         "insights",
+        "assistant_qa",
     ]
     category: str | None = None
     compare_categories: list[str] = Field(default_factory=list)
     target_person: str | None = None
+    question: str | None = None
 
 
 class NluParseRequest(BaseModel):

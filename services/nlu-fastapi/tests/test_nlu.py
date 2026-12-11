@@ -56,3 +56,15 @@ def test_debt_simplification_minimizes_transfers():
     transfers = simplify_debts({"You": 100000, "Rahul": -40000, "Priya": -60000})
     assert len(transfers) == 2
     assert sum(t["amount_paise"] for t in transfers) == 100000
+
+
+def test_summary_and_open_ended_ai_qa_queries():
+    summary_res = parse_with_rules("summary")
+    assert summary_res.intent == "query"
+    assert summary_res.query is not None
+    assert summary_res.query.query_type == "insights"
+
+    qa_res = parse_with_rules("Can I afford a 5000 trip this weekend?")
+    assert qa_res.intent == "query"
+    assert qa_res.query is not None
+    assert qa_res.query.query_type == "assistant_qa"
