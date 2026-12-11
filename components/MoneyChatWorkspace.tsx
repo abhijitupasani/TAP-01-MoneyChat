@@ -204,7 +204,11 @@ export function MoneyChatWorkspace({ userId, userEmail, userName }: WorkspacePro
     }
   }
 
-  async function sendChatMessage(textToSend: string, confirmedParsed?: Record<string, unknown>) {
+  async function sendChatMessage(
+    textToSend: string,
+    confirmedParsed?: Record<string, unknown>,
+    skipUserMessage = false,
+  ) {
     const trimmed = textToSend.trim();
     if ((!trimmed && !confirmedParsed) || isSending) return;
     setIsSending(true);
@@ -213,7 +217,7 @@ export function MoneyChatWorkspace({ userId, userEmail, userName }: WorkspacePro
     const clientMessageId = crypto.randomUUID();
     const optimisticId = `optimistic-${clientMessageId}`;
 
-    if (trimmed && !confirmedParsed) {
+    if (trimmed && !confirmedParsed && !skipUserMessage) {
       setDraft("");
       setMessages((prev) => [
         ...prev,
@@ -237,6 +241,7 @@ export function MoneyChatWorkspace({ userId, userEmail, userName }: WorkspacePro
           clientMessageId,
           timezone: profile?.timezone || detectedTimezone,
           confirmedParsed,
+          skipUserMessage,
         }),
       });
 
@@ -391,7 +396,7 @@ export function MoneyChatWorkspace({ userId, userEmail, userName }: WorkspacePro
       if (pendingQuery) {
         const queryToRun = pendingQuery;
         setPendingQuery(null);
-        await sendChatMessage(queryToRun);
+        await sendChatMessage(queryToRun, undefined, true);
       }
     } finally {
       setIsVerifyingPin(false);

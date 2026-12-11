@@ -91,6 +91,7 @@ export async function POST(request: Request) {
       clientMessageId?: string;
       timezone?: string;
       confirmedParsed?: NluParseResult;
+      skipUserMessage?: boolean;
     };
 
     const clientMessageId = body.clientMessageId || crypto.randomUUID();
@@ -106,6 +107,7 @@ export async function POST(request: Request) {
 
     if (rawMessage && !body.confirmedParsed) {
       const insertUserMessage = async () => {
+        if (body.skipUserMessage) return null;
         const { data: inserted, error: insertError } = await supabase
           .from("chat_messages")
           .insert({

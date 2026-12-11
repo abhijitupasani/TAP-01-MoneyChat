@@ -36,29 +36,36 @@ async def _call_gemini(payload: dict) -> dict | None:
     if not api_key:
         return None
 
-    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    primary_model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
+    models_to_try = list(dict.fromkeys([primary_model, "gemini-2.0-flash"]))
+    headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
 
     try:
         async with httpx.AsyncClient(timeout=8.0) as client:
-            resp = await client.post(url, params={"key": api_key}, json=payload)
-            # Some non-thinking models reject thinkingConfig; retry cleanly without it if 400
-            if resp.status_code == 400 and "thinkingConfig" in payload.get("generationConfig", {}):
-                fallback_payload = {
-                    **payload,
-                    "generationConfig": {
-                        k: v for k, v in payload["generationConfig"].items() if k != "thinkingConfig"
-                    },
-                }
-                resp = await client.post(url, params={"key": api_key}, json=fallback_payload)
+            for model in models_to_try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+                resp = await client.post(url, headers=headers, json=payload)
 
-            if resp.status_code != 200:
-                logger.warning("Gemini API returned status %s: %s", resp.status_code, resp.text[:200])
-                return None
-            return resp.json()
+                if resp.status_code == 400 and "thinkingConfig" in payload.get("generationConfig", {}):
+                    fallback_payload = {
+                        **payload,
+                        "generationConfig": {
+                            k: v for k, v in payload["generationConfig"].items() if k != "thinkingConfig"
+                        },
+                    }
+                    resp = await client.post(url, headers=headers, json=fallback_payload)
+
+                if resp.status_code == 404:
+                    logger.warning("Gemini model %s returned 404; trying fallback.", model)
+                    continue
+
+                if resp.status_code != 200:
+                    logger.warning("Gemini API returned status %s: %s", resp.status_code, resp.text[:200])
+                    return None
+                return resp.json()
     except Exception as exc:
         logger.warning("Gemini request failed: %s", exc)
-        return None
+    return None
 
 
 async def parse_with_gemini(message: str, timezone_name: str) -> NluParseResponse | None:
