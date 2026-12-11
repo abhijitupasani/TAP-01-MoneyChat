@@ -22,6 +22,7 @@ interface ChatCardProps {
   onUndo: () => void;
   onSettle: (counterpartyName: string, amountRupees?: number) => void;
   onConfirmParsed: (parsed: Record<string, unknown>) => void;
+  onUnlock: () => void;
   busyAction: boolean;
 }
 
@@ -32,11 +33,27 @@ export function AssistantCard({
   onUndo,
   onSettle,
   onConfirmParsed,
+  onUnlock,
   busyAction,
 }: ChatCardProps) {
   const [copiedToken, setCopiedToken] = useState(false);
   const payload = message.card_payload ?? {};
   const sym = typeof payload.currency_symbol === "string" ? payload.currency_symbol : currencySymbol;
+
+  if (message.card_type === "protected_locked") {
+    return (
+      <div className="flex max-w-md items-center justify-between gap-3 rounded-2xl rounded-tl-md border border-white/[0.08] bg-[#111816] px-4 py-3 text-[13px] text-[#9aa89f]">
+        <span>{message.content}</span>
+        <button
+          type="button"
+          onClick={onUnlock}
+          className="shrink-0 rounded-lg border border-emerald-300/30 bg-emerald-400/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 transition hover:bg-emerald-400/20"
+        >
+          Unlock
+        </button>
+      </div>
+    );
+  }
 
   if (message.card_type === "transactions") {
     const items = Array.isArray(payload.transactions)

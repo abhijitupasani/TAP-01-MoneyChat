@@ -336,7 +336,7 @@ export async function POST(request: Request) {
         user.id,
         answer.reply,
         answer.card_type,
-        answer.card_payload,
+        { ...(answer.card_payload ?? {}), protected: true },
       );
 
       return NextResponse.json({

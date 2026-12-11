@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { redactChatMessage } from "@/lib/protectedMessage";
 import { AssistantCard } from "@/components/ChatCards";
 import type { ChatMessageDTO, LedgerSummary, ProfileSummary } from "@/lib/types";
 
@@ -61,10 +62,23 @@ export function MoneyChatWorkspace({ userId, userEmail, userName }: WorkspacePro
   const [pendingQuery, setPendingQuery] = useState<string | null>(null);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const isUnlockedRef = useRef(false);
   const detectedTimezone = useMemo(
     () => Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata",
     [],
   );
+
+  useEffect(() => {
+    isUnlockedRef.current = isUnlocked;
+  }, [isUnlocked]);
+
+  const refreshHistory = useCallback(async () => {
+    const res = await fetch("/api/chat/history", { cache: "no-store" });
+    if (res.ok) {
+      const hist = (await res.json()) as { messages?: ChatMessageDTO[] };
+      setMessages(hist.messages ?? []);
+    }
+  }, []);
 
   const refreshSummary = useCallback(async () => {
     const res = await fetch("/api/summary", { cache: "no-store" });
@@ -142,6 +156,7 @@ export function MoneyChatWorkspace({ userId, userEmail, userName }: WorkspacePro
       setIsUnlocked(false);
       setSummary(null);
       setUnlockExpiresAt(null);
+      setMessages((prev) => prev.map(redactChatMessage));
     }, msRemaining);
     return () => clearTimeout(timer);
   }, [isUnlocked, unlockExpiresAt]);
@@ -160,7 +175,8 @@ export function MoneyChatWorkspace({ userId, userEmail, userName }: WorkspacePro
           filter: `user_id=eq.${userId}`,
         },
         (payload) => {
-          const row = payload.new as ChatMessageDTO;
+          const raw = payload.new as ChatMessageDTO;
+          const row = isUnlockedRef.current ? raw : redactChatMessage(raw);
           setMessages((prev) => (prev.some((m) => m.id === row.id) ? prev : [...prev, row]));
         },
       )
@@ -359,6 +375,7 @@ export function MoneyChatWorkspace({ userId, userEmail, userName }: WorkspacePro
       setIsUnlocked(false);
       setSummary(null);
       setUnlockExpiresAt(null);
+      setMessages((prev) => prev.map(redactChatMessage));
       return;
     }
 
@@ -391,7 +408,7 @@ export function MoneyChatWorkspace({ userId, userEmail, userName }: WorkspacePro
       setUnlockExpiresAt(json.expiresAt ?? null);
       setIsPinDialogOpen(false);
       setPinInput("");
-      await refreshSummary();
+      await Promise.all([refreshSummary(), refreshHistory()]);
 
       if (pendingQuery) {
         const queryToRun = pendingQuery;
@@ -605,6 +622,7 @@ export function MoneyChatWorkspace({ userId, userEmail, userName }: WorkspacePro
                     onUndo={() => void handleUndo()}
                     onSettle={(name, amt) => void handleSettle(name, amt)}
                     onConfirmParsed={(parsed) => void sendChatMessage("", parsed)}
+                    onUnlock={() => void openBalanceDialog()}
                     busyAction={isSending}
                   />
                 </div>

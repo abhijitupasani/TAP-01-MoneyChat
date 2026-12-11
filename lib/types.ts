@@ -9,7 +9,8 @@ export type CardType =
   | "summary_balance"
   | "category_breakdown"
   | "friend_balances"
-  | "simplify_debts";
+  | "simplify_debts"
+  | "protected_locked";
 
 export interface ChatMessageDTO {
   id: string;
