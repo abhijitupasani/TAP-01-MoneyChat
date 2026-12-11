@@ -13,3 +13,6 @@ urlpatterns = [
     path("ledger/", include("ledger.urls")),
     path("security/", include("security.urls")),
 ]
+
+handler404 = "config.exceptions.json_404_handler"
+handler500 = "config.exceptions.json_500_handler"

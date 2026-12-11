@@ -46,7 +46,11 @@ async function fetchJson<T>(url: string, init: RequestInit, timeoutMs = 45_000):
       try {
         json = JSON.parse(text) as Record<string, unknown>;
       } catch {
-        throw new BackendServiceError("Invalid JSON response from backend service.", 502);
+        const hint =
+          res.status === 502 || res.status === 503
+            ? "Backend is waking up on Render—please retry in a few seconds."
+            : `Backend returned non-JSON response (HTTP ${res.status}).`;
+        throw new BackendServiceError(hint, res.status || 502);
       }
     }
     if (!res.ok) {

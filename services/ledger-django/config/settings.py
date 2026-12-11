@@ -99,6 +99,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+    "EXCEPTION_HANDLER": "config.exceptions.custom_drf_exception_handler",
     "UNAUTHENTICATED_USER": None,
 }
 

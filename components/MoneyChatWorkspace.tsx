@@ -585,7 +585,7 @@ export function MoneyChatWorkspace({ userId, userEmail, userName }: WorkspacePro
 
       <div className="fixed inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#080d0c] via-[#080d0c]/95 to-transparent px-3 pb-[max(env(safe-area-inset-bottom),1rem)] pt-6 sm:px-6">
         <div className="mx-auto max-w-3xl">
-          <div className="mb-2.5 flex gap-1.5 overflow-x-auto pb-1">
+          <div className="no-scrollbar mb-2.5 flex gap-1.5 overflow-x-auto pb-1 sm:flex-wrap">
             {QUICK_PROMPTS.map((chip) => (
               <button
                 key={chip}
