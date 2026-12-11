@@ -205,17 +205,36 @@ export function MoneyChatWorkspace({ userId, userEmail, userName }: WorkspacePro
   }
 
   async function sendChatMessage(textToSend: string, confirmedParsed?: Record<string, unknown>) {
-    if ((!textToSend.trim() && !confirmedParsed) || isSending) return;
+    const trimmed = textToSend.trim();
+    if ((!trimmed && !confirmedParsed) || isSending) return;
     setIsSending(true);
     setSubmissionError(null);
+
+    const clientMessageId = crypto.randomUUID();
+    const optimisticId = `optimistic-${clientMessageId}`;
+
+    if (trimmed && !confirmedParsed) {
+      setDraft("");
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: optimisticId,
+          sender: "user",
+          content: trimmed,
+          card_type: null,
+          card_payload: {},
+          created_at: new Date().toISOString(),
+        },
+      ]);
+    }
 
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          message: textToSend.trim(),
-          clientMessageId: crypto.randomUUID(),
+          message: trimmed,
+          clientMessageId,
           timezone: profile?.timezone || detectedTimezone,
           confirmedParsed,
         }),
@@ -240,7 +259,7 @@ export function MoneyChatWorkspace({ userId, userEmail, userName }: WorkspacePro
       }
 
       setMessages((prev) => {
-        const next = [...prev];
+        const next = prev.filter((m) => m.id !== optimisticId);
         if (json.userMessage && !next.some((m) => m.id === json.userMessage!.id)) {
           next.push(json.userMessage);
         }
@@ -250,18 +269,22 @@ export function MoneyChatWorkspace({ userId, userEmail, userName }: WorkspacePro
         return next;
       });
 
-      if (!confirmedParsed) setDraft("");
-      if (json.summary) setSummary(json.summary);
-      if (isUnlocked) void refreshSummary();
+      if (json.summary) {
+        setSummary(json.summary);
+      } else if (isUnlocked) {
+        void refreshSummary();
+      }
 
       if (json.requiresPin) {
         setPinDialogMode(json.pinMode || "unlock");
-        setPendingQuery(json.pendingQuery || textToSend);
+        setPendingQuery(json.pendingQuery || trimmed);
         setPinInput("");
         setPinError(null);
         setIsPinDialogOpen(true);
       }
     } catch (err) {
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+      if (trimmed && !confirmedParsed) setDraft(trimmed);
       setSubmissionError(err instanceof Error ? err.message : "Failed to send message.");
     } finally {
       setIsSending(false);
@@ -583,6 +606,16 @@ export function MoneyChatWorkspace({ userId, userEmail, userName }: WorkspacePro
               </div>
             ),
           )}
+          {isSending ? (
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-300/10 bg-[#13241b] text-xs font-bold text-emerald-300">
+                M
+              </div>
+              <p className="rounded-2xl rounded-tl-md border border-white/[0.06] bg-[#111816] px-4 py-3 text-xs text-[#8fa096]">
+                Thinking...
+              </p>
+            </div>
+          ) : null}
           <div ref={bottomRef} />
         </div>
       </section>

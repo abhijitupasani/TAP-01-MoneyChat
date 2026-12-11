@@ -102,17 +102,10 @@ export async function POST(request: Request) {
     }
 
     let userMessageRow = null;
-    if (rawMessage && !body.confirmedParsed) {
-      const { data: existingUserMsg } = await supabase
-        .from("chat_messages")
-        .select("id, sender, content, card_type, card_payload, created_at")
-        .eq("user_id", user.id)
-        .eq("client_message_id", clientMessageId)
-        .maybeSingle();
+    let parsed: NluParseResult;
 
-      if (existingUserMsg) {
-        userMessageRow = existingUserMsg;
-      } else {
+    if (rawMessage && !body.confirmedParsed) {
+      const insertUserMessage = async () => {
         const { data: inserted, error: insertError } = await supabase
           .from("chat_messages")
           .insert({
@@ -124,29 +117,45 @@ export async function POST(request: Request) {
           .select("id, sender, content, card_type, card_payload, created_at")
           .single();
 
-        if (insertError || !inserted) {
-          console.error("Failed to persist user chat message:", insertError?.message);
-          userMessageRow = {
-            id: clientMessageId,
-            sender: "user" as const,
-            content: rawMessage,
-            card_type: null,
-            card_payload: {},
-            created_at: new Date().toISOString(),
-          };
-        } else {
-          userMessageRow = inserted;
+        if (!insertError && inserted) {
+          return inserted;
         }
-      }
-    }
 
-    const parsed =
-      body.confirmedParsed ??
-      (await callNlu<NluParseResult>(
-        "/nlu/parse",
-        { message: rawMessage, timezone, allow_llm_fallback: true },
-        user,
-      ));
+        const { data: existingUserMsg } = await supabase
+          .from("chat_messages")
+          .select("id, sender, content, card_type, card_payload, created_at")
+          .eq("user_id", user.id)
+          .eq("client_message_id", clientMessageId)
+          .maybeSingle();
+
+        if (existingUserMsg) {
+          return existingUserMsg;
+        }
+
+        console.error("Failed to persist user chat message:", insertError?.message);
+        return {
+          id: clientMessageId,
+          sender: "user" as const,
+          content: rawMessage,
+          card_type: null,
+          card_payload: {},
+          created_at: new Date().toISOString(),
+        };
+      };
+
+      const [savedUserMsg, nluResult] = await Promise.all([
+        insertUserMessage(),
+        callNlu<NluParseResult>(
+          "/nlu/parse",
+          { message: rawMessage, timezone, allow_llm_fallback: true },
+          user,
+        ),
+      ]);
+      userMessageRow = savedUserMsg;
+      parsed = nluResult;
+    } else {
+      parsed = body.confirmedParsed!;
+    }
 
     if (!body.confirmedParsed && parsed.needs_confirmation) {
       const hasActionableDraft =
@@ -292,10 +301,10 @@ export async function POST(request: Request) {
     }
 
     if (parsed.intent === "query" && parsed.query) {
-      const pinStatus = await callLedger<{ has_pin: boolean }>("/security/pin/status", { user });
       const cookieState = await isPinUnlockedForUser(user.id);
 
       if (!cookieState.unlocked) {
+        const pinStatus = await callLedger<{ has_pin: boolean }>("/security/pin/status", { user });
         const assistantMessage = await persistAssistantMessage(
           supabase,
           user.id,

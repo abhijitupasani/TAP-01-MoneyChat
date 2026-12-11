@@ -72,7 +72,8 @@ else:
     DATABASES = {
         "default": dj_database_url.config(
             default=os.environ["DATABASE_URL"],
-            conn_max_age=0,  # Required for Supabase Supavisor transaction pooling
+            conn_max_age=60,
+            conn_health_checks=True,
             ssl_require=True,
         )
     }
