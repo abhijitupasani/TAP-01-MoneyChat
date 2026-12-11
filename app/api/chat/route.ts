@@ -42,7 +42,7 @@ async function persistAssistantMessage(
   cardType: CardType,
   cardPayload: Record<string, unknown>,
 ) {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("chat_messages")
     .insert({
       user_id: userId,
@@ -53,6 +53,18 @@ async function persistAssistantMessage(
     })
     .select("id, sender, content, card_type, card_payload, created_at")
     .single();
+
+  if (error || !data) {
+    console.error("Failed to persist assistant chat message:", error?.message);
+    return {
+      id: crypto.randomUUID(),
+      sender: "assistant" as const,
+      content,
+      card_type: cardType,
+      card_payload: cardPayload,
+      created_at: new Date().toISOString(),
+    };
+  }
   return data;
 }
 
@@ -101,7 +113,7 @@ export async function POST(request: Request) {
       if (existingUserMsg) {
         userMessageRow = existingUserMsg;
       } else {
-        const { data: inserted } = await supabase
+        const { data: inserted, error: insertError } = await supabase
           .from("chat_messages")
           .insert({
             user_id: user.id,
@@ -111,7 +123,20 @@ export async function POST(request: Request) {
           })
           .select("id, sender, content, card_type, card_payload, created_at")
           .single();
-        userMessageRow = inserted;
+
+        if (insertError || !inserted) {
+          console.error("Failed to persist user chat message:", insertError?.message);
+          userMessageRow = {
+            id: clientMessageId,
+            sender: "user" as const,
+            content: rawMessage,
+            card_type: null,
+            card_payload: {},
+            created_at: new Date().toISOString(),
+          };
+        } else {
+          userMessageRow = inserted;
+        }
       }
     }
 

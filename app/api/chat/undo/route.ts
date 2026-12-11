@@ -19,19 +19,33 @@ export async function POST() {
       amount_paise: number;
     }>("/ledger/undo", { method: "POST", user, body: {} });
 
-    const { data: msg } = await supabase
+    const content = `Reverted last ${undone.entity_type}: ${undone.description}.`;
+    const { data: msg, error: msgError } = await supabase
       .from("chat_messages")
       .insert({
         user_id: user.id,
         sender: "assistant",
-        content: `Reverted last ${undone.entity_type}: ${undone.description}.`,
+        content,
         card_type: "undo",
         card_payload: undone,
       })
       .select("id, sender, content, card_type, card_payload, created_at")
       .single();
 
-    return NextResponse.json({ undone, message: msg });
+    return NextResponse.json({
+      undone,
+      message:
+        msgError || !msg
+          ? {
+              id: crypto.randomUUID(),
+              sender: "assistant",
+              content,
+              card_type: "undo",
+              card_payload: undone,
+              created_at: new Date().toISOString(),
+            }
+          : msg,
+    });
   } catch (err) {
     const status = err instanceof BackendServiceError ? err.status : 400;
     return NextResponse.json(

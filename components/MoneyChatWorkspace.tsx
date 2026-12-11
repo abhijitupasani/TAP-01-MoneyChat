@@ -235,6 +235,10 @@ export function MoneyChatWorkspace({ userId, userEmail, userName }: WorkspacePro
         throw new Error(json.error || "Unable to send message.");
       }
 
+      if (!json.userMessage && !json.assistantMessage) {
+        throw new Error("No response received from chat service. Please try again.");
+      }
+
       setMessages((prev) => {
         const next = [...prev];
         if (json.userMessage && !next.some((m) => m.id === json.userMessage!.id)) {
